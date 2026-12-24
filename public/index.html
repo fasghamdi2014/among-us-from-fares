@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Shadow Station</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #111; color: #fff; font-family: sans-serif; overflow: hidden; height: 100%; touch-action: none; }
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #111; z-index: 10; }
+  #menu h1 { margin: 0 0 10px 0; }
+  #menu input, #menu button { font-size: 18px; padding: 12px; border-radius: 8px; border: none; width: 240px; box-sizing: border-box; }
+  #menu button { background: #3498db; color: #fff; }
+  #err { color: #ff7675; height: 20px; }
+  #game { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; top: 8px; left: 8px; z-index: 5; font-size: 14px; background: rgba(0,0,0,0.5); padding: 6px 10px; border-radius: 8px; }
+  #muteBtn { position: fixed; top: 8px; right: 8px; z-index: 5; font-size: 16px; padding: 10px 14px; border: none; border-radius: 8px; background: #2ecc71; color: #fff; }
+  #joyBase { position: fixed; left: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.15); z-index: 5; }
+  #joyKnob { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.6); }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>Shadow Station</h1>
+  <input id="nameInput" placeholder="Your name" maxlength="12">
+  <button id="createBtn">Create room</button>
+  <input id="codeInput" placeholder="Room code" maxlength="4">
+  <button id="joinBtn">Join room</button>
+  <div id="err"></div>
+</div>
+<div id="hud" style="display:none"></div>
+<button id="muteBtn" style="display:none">Mic on</button>
+<canvas id="game"></canvas>
+<div id="joyBase" style="display:none"><div id="joyKnob"></div></div>
+<div id="audioBox"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const WORLD_W = 1200, WORLD_H = 800;
+const HEAR_DIST = 300;
+const SPEED = 3;
+
+let myId = null;
+let players = {};
+let localStream = null;
+let muted = false;
+let peers = {};
+let keys = {};
+let joy = { x: 0, y: 0 };
+
+const walls = [
+  { x: 0, y: 0, w: 1200, h: 10 }, { x: 0, y: 790, w: 1200, h: 10 },
+  { x: 0, y: 0, w: 10, h: 800 }, { x: 1190, y: 0, w: 10, h: 800 },
+  { x: 400, y: 0, w: 20, h: 300 }, { x: 400, y: 400, w: 20, h: 400 },
+  { x: 800, y: 0, w: 20, h: 200 }, { x: 800, y: 300, w: 20, h: 500 },
+  { x: 0, y: 400, w: 250, h: 20 }, { x: 900, y: 400, w: 300, h: 20 }
+];
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+function showErr(m) { document.getElementById('err').textContent = m; }
+
+async function startMic() {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    return true;
+  } catch (e) {
+    showErr('Please allow the microphone');
+    return false;
+  }
+}
+
+document.getElementById('createBtn').onclick = async () => {
+  const name = document.getElementById('nameInput').value || 'Player';
+  if (await startMic()) socket.emit('create', name);
+};
+document.getElementById('joinBtn').onclick = async () => {
+  const name = document.getElementById('nameInput').value || 'Player';
+  const code = document.getElementById('codeInput').value;
+  if (await startMic()) socket.emit('join', { code: code, name: name });
+};
+document.getElementById('muteBtn').onclick = () => {
+  muted = !muted;
+  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  const b = document.getElementById('muteBtn');
+  b.textContent = muted ? 'Mic off' : 'Mic on';
+  b.style.background = muted ? '#e74c3c' : '#2ecc71';
+};
+
+socket.on('errorMsg', showErr);
+
+socket.on('joined', (data) => {
+  myId = data.id;
+  players = data.players;
+  document.getElementById('menu').style.display = 'none';
+  document.getElementById('hud').style.display = 'block';
+  document.getElementById('hud').textContent = 'Room code: ' + data.code;
+  document.getElementById('muteBtn').style.display = 'block';
+  document.getElementById('joyBase').style.display = 'block';
+  for (const id in players) {
+    if (id !== myId) connectTo(id, true);
+  }
+});
+
+socket.on('playerJoined', (p) => { players[p.id] = p; });
+socket.on('playerMoved', (d) => { if (players[d.id]) { players[d.id].x = d.x; players[d.id].y = d.y; } });
+socket.on('playerLeft', (id) => {
+  delete players[id];
+  if (peers[id]) { peers[id].pc.close(); delete peers[id]; }
+  const el = document.getElementById('audio-' + id);
+  if (el) el.remove();
+});
+
+function connectTo(id, initiator) {
+  if (peers[id]) return peers[id];
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const peer = { pc: pc, audio: null };
+  peers[id] = peer;
+  if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  pc.onicecandidate = (e) => {
+    if (e.candidate) socket.emit('signal', { to: id, signal: { candidate: e.candidate } });
+  };
+  pc.ontrack = (e) => {
+    let el = document.getElementById('audio-' + id);
+    if (!el) {
+      el = document.createElement('audio');
+      el.id = 'audio-' + id;
+      el.autoplay = true;
+      document.getElementById('audioBox').appendChild(el);
+    }
+    el.srcObject = e.streams[0];
+    el.volume = 0;
+    peer.audio = el;
+  };
+  if (initiator) {
+    pc.onnegotiationneeded = async () => {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('signal', { to: id, signal: { sdp: pc.localDescription } });
+    };
+  }
+  return peer;
+}
+
+socket.on('signal', async (data) => {
+  const id = data.from;
+  const peer = connectTo(id, false);
+  const pc = peer.pc;
+  if (data.signal.sdp) {
+    await pc.setRemoteDescription(data.signal.sdp);
+    if (data.signal.sdp.type === 'offer') {
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit('signal', { to: id, signal: { sdp: pc.localDescription } });
+    }
+  } else if (data.signal.candidate) {
+    try { await pc.addIceCandidate(data.signal.candidate); } catch (e) {}
+  }
+});
+
+window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+const joyBase = document.getElementById('joyBase');
+const joyKnob = document.getElementById('joyKnob');
+function joyMove(touch) {
+  const r = joyBase.getBoundingClientRect();
+  let dx = touch.clientX - (r.left + r.width / 2);
+  let dy = touch.clientY - (r.top + r.height / 2);
+  const max = 50;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  joyKnob.style.left = (40 + dx) + 'px';
+  joyKnob.style.top = (40 + dy) + 'px';
+  joy.x = dx / max;
+  joy.y = dy / max;
+}
+function joyEnd() {
+  joyKnob.style.left = '40px';
+  joyKnob.style.top = '40px';
+  joy.x = 0; joy.y = 0;
+}
+joyBase.addEventListener('touchstart', (e) => { e.preventDefault(); joyMove(e.touches[0]); }, { passive: false });
+joyBase.addEventListener('touchmove', (e) => { e.preventDefault(); joyMove(e.touches[0]); }, { passive: false });
+joyBase.addEventListener('touchend', joyEnd);
+joyBase.addEventListener('touchcancel', joyEnd);
+
+function hitsWall(x, y) {
+  const r = 14;
+  for (const w of walls) {
+    if (x + r > w.x && x - r < w.x + w.w && y + r > w.y && y - r < w.y + w.h) return true;
+  }
+  return false;
+}
+
+function update() {
+  const me = players[myId];
+  if (!me) return;
+  let dx = joy.x, dy = joy.y;
+  if (keys['arrowleft'] || keys['a']) dx -= 1;
+  if (keys['arrowright'] || keys['d']) dx += 1;
+  if (keys['arrowup'] || keys['w']) dy -= 1;
+  if (keys['arrowdown'] || keys['s']) dy += 1;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  if (dx !== 0 || dy !== 0) {
+    const nx = me.x + dx * SPEED;
+    const ny = me.y + dy * SPEED;
+    if (!hitsWall(nx, me.y)) me.x = nx;
+    if (!hitsWall(me.x, ny)) me.y = ny;
+    socket.emit('move', { x: me.x, y: me.y });
+  }
+  for (const id in peers) {
+    const other = players[id];
+    const peer = peers[id];
+    if (!other || !peer.audio) continue;
+    const d = Math.hypot(other.x - me.x, other.y - me.y);
+    let v = 1 - d / HEAR_DIST;
+    if (v < 0) v = 0;
+    peer.audio.volume = v;
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const me = players[myId];
+  if (!me) return;
+  ctx.save();
+  ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
+  ctx.fillStyle = '#2c3e50';
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  ctx.fillStyle = '#7f8c8d';
+  for (const w of walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+  for (const id in players) {
+    const p = players[id];
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.name, p.x, p.y - 20);
+  }
+  ctx.restore();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
