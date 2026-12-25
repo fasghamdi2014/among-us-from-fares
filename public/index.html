@@ -6,7 +6,7 @@
 <title>Shadow Station</title>
 <style>
   html, body { margin: 0; padding: 0; background: #111; color: #fff; font-family: sans-serif; overflow: hidden; height: 100%; touch-action: none; }
-  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #111; z-index: 10; }
+  #menu { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #111; z-index: 10; }
   #menu h1 { margin: 0 0 10px 0; }
   #menu input, #menu button { font-size: 18px; padding: 12px; border-radius: 8px; border: none; width: 240px; box-sizing: border-box; }
   #menu button { background: #3498db; color: #fff; }
@@ -14,8 +14,23 @@
   #game { display: block; width: 100vw; height: 100vh; }
   #hud { position: fixed; top: 8px; left: 8px; z-index: 5; font-size: 14px; background: rgba(0,0,0,0.5); padding: 6px 10px; border-radius: 8px; }
   #muteBtn { position: fixed; top: 8px; right: 8px; z-index: 5; font-size: 16px; padding: 10px 14px; border: none; border-radius: 8px; background: #2ecc71; color: #fff; }
+  #taskBtn { position: fixed; right: 24px; bottom: 40px; z-index: 5; font-size: 18px; padding: 18px 22px; border: none; border-radius: 50%; background: #f1c40f; color: #000; display: none; }
   #joyBase { position: fixed; left: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.15); z-index: 5; }
   #joyKnob { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.6); }
+  #mini { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); z-index: 20; display: none; align-items: center; justify-content: center; }
+  #miniBox { background: #2c3e50; border-radius: 16px; padding: 20px; width: 320px; max-width: 90vw; text-align: center; }
+  #miniTitle { font-size: 20px; margin-bottom: 12px; }
+  #miniClose { margin-top: 14px; padding: 10px 18px; border: none; border-radius: 8px; background: #7f8c8d; color: #fff; font-size: 16px; }
+  .wireRow { display: flex; justify-content: space-between; margin: 10px 0; }
+  .wireDot { width: 56px; height: 36px; border-radius: 8px; border: 3px solid transparent; }
+  .wireDot.picked { border-color: #fff; }
+  .wireDot.linked { opacity: 0.3; }
+  #fuelBar { width: 100%; height: 30px; background: #1a252f; border-radius: 8px; overflow: hidden; margin: 14px 0; }
+  #fuelFill { height: 100%; width: 0%; background: #e67e22; }
+  #fuelBtn { padding: 18px 30px; font-size: 20px; border: none; border-radius: 12px; background: #e67e22; color: #fff; }
+  #swipeTrack { position: relative; height: 70px; background: #1a252f; border-radius: 10px; margin: 14px 0; touch-action: none; }
+  #swipeCard { position: absolute; left: 4px; top: 10px; width: 80px; height: 50px; border-radius: 8px; background: #3498db; }
+  #swipeMsg { height: 22px; font-size: 14px; color: #f1c40f; }
 </style>
 </head>
 <body>
@@ -29,9 +44,12 @@
 </div>
 <div id="hud" style="display:none"></div>
 <button id="muteBtn" style="display:none">Mic on</button>
+<button id="taskBtn">Do task</button>
 <canvas id="game"></canvas>
 <div id="joyBase" style="display:none"><div id="joyKnob"></div></div>
 <div id="audioBox"></div>
+<div id="mini"><div id="miniBox"><div id="miniTitle"></div><div id="miniBody"></div><button id="miniClose">Close</button></div></div>
+
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const socket = io();
@@ -42,12 +60,21 @@ const HEAR_DIST = 300;
 const SPEED = 3;
 
 let myId = null;
+let roomCode = '';
 let players = {};
 let localStream = null;
 let muted = false;
 let peers = {};
 let keys = {};
 let joy = { x: 0, y: 0 };
+let miniOpen = false;
+let fuelTimer = null;
+
+const tasks = [
+  { id: 0, name: 'Connect wires', type: 'wires', x: 200, y: 200, done: false },
+  { id: 1, name: 'Fill the tank', type: 'fuel', x: 600, y: 600, done: false },
+  { id: 2, name: 'Swipe the pass', type: 'swipe', x: 1000, y: 150, done: false }
+];
 
 const walls = [
   { x: 0, y: 0, w: 1200, h: 10 }, { x: 0, y: 790, w: 1200, h: 10 },
@@ -90,14 +117,184 @@ document.getElementById('muteBtn').onclick = () => {
   b.style.background = muted ? '#e74c3c' : '#2ecc71';
 };
 
+function nearTask() {
+  const me = players[myId];
+  if (!me) return null;
+  for (const t of tasks) {
+    if (!t.done && Math.hypot(t.x - me.x, t.y - me.y) < 50) return t;
+  }
+  return null;
+}
+
+function updateHud() {
+  const done = tasks.filter(t => t.done).length;
+  let text = 'Room code: ' + roomCode + '   Tasks: ' + done + '/' + tasks.length;
+  if (done === tasks.length) text += '   ALL DONE!';
+  document.getElementById('hud').textContent = text;
+}
+
+const mini = document.getElementById('mini');
+const miniTitle = document.getElementById('miniTitle');
+const miniBody = document.getElementById('miniBody');
+
+function closeMini() {
+  mini.style.display = 'none';
+  miniOpen = false;
+  miniBody.innerHTML = '';
+  if (fuelTimer) { clearInterval(fuelTimer); fuelTimer = null; }
+}
+document.getElementById('miniClose').onclick = closeMini;
+
+function finishTask(t) {
+  t.done = true;
+  updateHud();
+  miniTitle.textContent = 'Task complete!';
+  miniBody.innerHTML = '';
+  setTimeout(closeMini, 800);
+}
+
+function openTask(t) {
+  if (miniOpen) return;
+  miniOpen = true;
+  joy.x = 0; joy.y = 0;
+  mini.style.display = 'flex';
+  miniTitle.textContent = t.name;
+  if (t.type === 'wires') startWires(t);
+  if (t.type === 'fuel') startFuel(t);
+  if (t.type === 'swipe') startSwipe(t);
+}
+
+document.getElementById('taskBtn').onclick = () => {
+  const t = nearTask();
+  if (t) openTask(t);
+};
+
+function startWires(t) {
+  const colors = ['#e74c3c', '#3498db', '#f1c40f', '#2ecc71'];
+  const right = colors.slice().sort(() => Math.random() - 0.5);
+  let picked = null;
+  let linkedCount = 0;
+  miniBody.innerHTML = '<div style="font-size:14px;margin-bottom:6px">Tap a wire on the left, then the same color on the right</div>';
+  const rows = [];
+  for (let i = 0; i < 4; i++) {
+    const row = document.createElement('div');
+    row.className = 'wireRow';
+    const l = document.createElement('div');
+    l.className = 'wireDot';
+    l.style.background = colors[i];
+    const r = document.createElement('div');
+    r.className = 'wireDot';
+    r.style.background = right[i];
+    row.appendChild(l);
+    row.appendChild(r);
+    miniBody.appendChild(row);
+    rows.push({ l: l, r: r, lc: colors[i], rc: right[i] });
+    l.onclick = () => {
+      if (l.classList.contains('linked')) return;
+      rows.forEach(x => x.l.classList.remove('picked'));
+      l.classList.add('picked');
+      picked = { el: l, color: colors[i] };
+    };
+    r.onclick = () => {
+      if (!picked || r.classList.contains('linked')) return;
+      if (picked.color === right[i]) {
+        picked.el.classList.remove('picked');
+        picked.el.classList.add('linked');
+        r.classList.add('linked');
+        picked = null;
+        linkedCount++;
+        if (linkedCount === 4) finishTask(t);
+      } else {
+        picked.el.classList.remove('picked');
+        picked = null;
+      }
+    };
+  }
+}
+
+function startFuel(t) {
+  let level = 0;
+  miniBody.innerHTML = '<div style="font-size:14px">Hold the button until the tank is full</div><div id="fuelBar"><div id="fuelFill"></div></div><button id="fuelBtn">Hold to fill</button>';
+  const fill = document.getElementById('fuelFill');
+  const btn = document.getElementById('fuelBtn');
+  function startFill(e) {
+    e.preventDefault();
+    if (fuelTimer) return;
+    fuelTimer = setInterval(() => {
+      level += 2;
+      fill.style.width = Math.min(level, 100) + '%';
+      if (level >= 100) { clearInterval(fuelTimer); fuelTimer = null; finishTask(t); }
+    }, 50);
+  }
+  function stopFill() {
+    if (fuelTimer) { clearInterval(fuelTimer); fuelTimer = null; }
+  }
+  btn.addEventListener('touchstart', startFill, { passive: false });
+  btn.addEventListener('mousedown', startFill);
+  btn.addEventListener('touchend', stopFill);
+  btn.addEventListener('mouseup', stopFill);
+  btn.addEventListener('mouseleave', stopFill);
+}
+
+function startSwipe(t) {
+  miniBody.innerHTML = '<div style="font-size:14px">Drag the card across, not too fast and not too slow</div><div id="swipeTrack"><div id="swipeCard"></div></div><div id="swipeMsg"></div>';
+  const track = document.getElementById('swipeTrack');
+  const card = document.getElementById('swipeCard');
+  const msg = document.getElementById('swipeMsg');
+  let dragging = false;
+  let startTime = 0;
+  function posFrom(e) {
+    const p = e.touches ? e.touches[0] : e;
+    const r = track.getBoundingClientRect();
+    let x = p.clientX - r.left - 40;
+    const max = r.width - 84;
+    if (x < 4) x = 4;
+    if (x > max) x = max;
+    return { x: x, max: max };
+  }
+  function down(e) {
+    e.preventDefault();
+    dragging = true;
+    startTime = Date.now();
+    msg.textContent = '';
+    card.style.left = '4px';
+  }
+  function move(e) {
+    if (!dragging) return;
+    e.preventDefault();
+    const p = posFrom(e);
+    card.style.left = p.x + 'px';
+    if (p.x >= p.max - 2) {
+      dragging = false;
+      const ms = Date.now() - startTime;
+      if (ms < 400) { msg.textContent = 'Too fast, try again'; card.style.left = '4px'; }
+      else if (ms > 1500) { msg.textContent = 'Too slow, try again'; card.style.left = '4px'; }
+      else finishTask(t);
+    }
+  }
+  function up() {
+    if (!dragging) return;
+    dragging = false;
+    msg.textContent = 'Swipe all the way across';
+    card.style.left = '4px';
+  }
+  card.addEventListener('touchstart', down, { passive: false });
+  card.addEventListener('mousedown', down);
+  window.addEventListener('touchmove', move, { passive: false });
+  window.addEventListener('mousemove', move);
+  window.addEventListener('touchend', up);
+  window.addEventListener('mouseup', up);
+}
+
 socket.on('errorMsg', showErr);
 
 socket.on('joined', (data) => {
   myId = data.id;
+  roomCode = data.code;
   players = data.players;
   document.getElementById('menu').style.display = 'none';
   document.getElementById('hud').style.display = 'block';
-  document.getElementById('hud').textContent = 'Room code: ' + data.code;
+  updateHud();
   document.getElementById('muteBtn').style.display = 'block';
   document.getElementById('joyBase').style.display = 'block';
   for (const id in players) {
@@ -161,7 +358,10 @@ socket.on('signal', async (data) => {
   }
 });
 
-window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === 'e' && !miniOpen) { const t = nearTask(); if (t) openTask(t); }
+});
 window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
 const joyBase = document.getElementById('joyBase');
@@ -206,13 +406,14 @@ function update() {
   if (keys['arrowdown'] || keys['s']) dy += 1;
   const len = Math.sqrt(dx * dx + dy * dy);
   if (len > 1) { dx /= len; dy /= len; }
-  if (dx !== 0 || dy !== 0) {
+  if (!miniOpen && (dx !== 0 || dy !== 0)) {
     const nx = me.x + dx * SPEED;
     const ny = me.y + dy * SPEED;
     if (!hitsWall(nx, me.y)) me.x = nx;
     if (!hitsWall(me.x, ny)) me.y = ny;
     socket.emit('move', { x: me.x, y: me.y });
   }
+  document.getElementById('taskBtn').style.display = (nearTask() && !miniOpen) ? 'block' : 'none';
   for (const id in peers) {
     const other = players[id];
     const peer = peers[id];
@@ -235,6 +436,16 @@ function draw() {
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
   ctx.fillStyle = '#7f8c8d';
   for (const w of walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+  for (const t of tasks) {
+    ctx.fillStyle = t.done ? '#27ae60' : '#f1c40f';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.name, t.x, t.y - 30);
+  }
   for (const id in players) {
     const p = players[id];
     ctx.fillStyle = p.color;
