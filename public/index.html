@@ -21,16 +21,23 @@
   #miniBox { background: #2c3e50; border-radius: 16px; padding: 20px; width: 320px; max-width: 90vw; text-align: center; }
   #miniTitle { font-size: 20px; margin-bottom: 12px; }
   #miniClose { margin-top: 14px; padding: 10px 18px; border: none; border-radius: 8px; background: #7f8c8d; color: #fff; font-size: 16px; }
+  .hint { font-size: 14px; margin-bottom: 8px; }
   .wireRow { display: flex; justify-content: space-between; margin: 10px 0; }
   .wireDot { width: 56px; height: 36px; border-radius: 8px; border: 3px solid transparent; }
   .wireDot.picked { border-color: #fff; }
   .wireDot.linked { opacity: 0.3; }
-  #fuelBar { width: 100%; height: 30px; background: #1a252f; border-radius: 8px; overflow: hidden; margin: 14px 0; }
-  #fuelFill { height: 100%; width: 0%; background: #e67e22; }
-  #fuelBtn { padding: 18px 30px; font-size: 20px; border: none; border-radius: 12px; background: #e67e22; color: #fff; }
+  .bar { width: 100%; height: 30px; background: #1a252f; border-radius: 8px; overflow: hidden; margin: 14px 0; }
+  .barFill { height: 100%; width: 0%; background: #e67e22; }
+  .bigBtn { padding: 18px 30px; font-size: 20px; border: none; border-radius: 12px; background: #e67e22; color: #fff; }
   #swipeTrack { position: relative; height: 70px; background: #1a252f; border-radius: 10px; margin: 14px 0; touch-action: none; }
   #swipeCard { position: absolute; left: 4px; top: 10px; width: 80px; height: 50px; border-radius: 8px; background: #3498db; }
   #swipeMsg { height: 22px; font-size: 14px; color: #f1c40f; }
+  #field { position: relative; width: 100%; height: 200px; background: #1a252f; border-radius: 10px; overflow: hidden; margin: 10px 0; }
+  .target { position: absolute; width: 44px; height: 44px; border-radius: 50%; background: #e74c3c; }
+  .numGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .numBtn { padding: 16px 0; font-size: 20px; border: none; border-radius: 10px; background: #3498db; color: #fff; }
+  .numBtn.hit { background: #27ae60; }
+  .spot { position: absolute; width: 36px; height: 36px; border-radius: 50%; background: #6d4c41; }
 </style>
 </head>
 <body>
@@ -55,9 +62,9 @@
 const socket = io();
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const WORLD_W = 1200, WORLD_H = 800;
-const HEAR_DIST = 300;
-const SPEED = 3;
+const WORLD_W = 3000, WORLD_H = 2000;
+const HEAR_DIST = 350;
+const SPEED = 4;
 
 let myId = null;
 let roomCode = '';
@@ -68,21 +75,99 @@ let peers = {};
 let keys = {};
 let joy = { x: 0, y: 0 };
 let miniOpen = false;
-let fuelTimer = null;
+let holdTimer = null;
+
+const rooms = [
+  { name: 'Cafeteria', x: 1100, y: 700, w: 800, h: 600, color: '#34495e' },
+  { name: 'Engine Bay', x: 100, y: 100, w: 700, h: 600, color: '#3d3d5c' },
+  { name: 'Reactor', x: 100, y: 1300, w: 700, h: 600, color: '#4a3b3b' },
+  { name: 'Storage', x: 1150, y: 1450, w: 700, h: 500, color: '#3b4a3b' },
+  { name: 'Medical', x: 1150, y: 50, w: 700, h: 500, color: '#2e4a52' },
+  { name: 'Navigation', x: 2200, y: 100, w: 700, h: 600, color: '#3b3b55' },
+  { name: 'Garden', x: 2200, y: 1300, w: 700, h: 600, color: '#2f4f3a' },
+  { name: 'Security', x: 100, y: 800, w: 700, h: 400, color: '#4a4a35' }
+];
+
+const halls = [
+  { x: 800, y: 350, w: 350, h: 100 },
+  { x: 1450, y: 550, w: 100, h: 200 },
+  { x: 1450, y: 1250, w: 100, h: 250 },
+  { x: 1900, y: 350, w: 300, h: 100 },
+  { x: 1900, y: 950, w: 300, h: 100 },
+  { x: 2450, y: 700, w: 100, h: 600 },
+  { x: 800, y: 950, w: 300, h: 100 },
+  { x: 400, y: 700, w: 100, h: 100 },
+  { x: 400, y: 1200, w: 100, h: 100 },
+  { x: 800, y: 1550, w: 350, h: 100 },
+  { x: 1850, y: 1550, w: 350, h: 100 }
+];
 
 const tasks = [
-  { id: 0, name: 'Connect wires', type: 'wires', x: 200, y: 200, done: false },
-  { id: 1, name: 'Fill the tank', type: 'fuel', x: 600, y: 600, done: false },
-  { id: 2, name: 'Swipe the pass', type: 'swipe', x: 1000, y: 150, done: false }
+  { id: 0, name: 'Connect wires', type: 'wires', x: 300, y: 300 },
+  { id: 1, name: 'Fuel the engine', type: 'hold', x: 650, y: 550 },
+  { id: 2, name: 'Clear the filter', type: 'tap', x: 500, y: 200 },
+  { id: 3, name: 'Calibrate reactor', type: 'order', x: 300, y: 1500 },
+  { id: 4, name: 'Cool the core', type: 'hold', x: 650, y: 1700 },
+  { id: 5, name: 'Fix the wiring', type: 'wires', x: 450, y: 1800 },
+  { id: 6, name: 'Swipe the pass', type: 'swipe', x: 300, y: 950 },
+  { id: 7, name: 'Check the cameras', type: 'tap', x: 650, y: 1000 },
+  { id: 8, name: 'Take out the trash', type: 'hold', x: 1300, y: 1750 },
+  { id: 9, name: 'Stack the crates', type: 'order', x: 1650, y: 1650 },
+  { id: 10, name: 'Sort the supplies', type: 'tap', x: 1500, y: 1900 },
+  { id: 11, name: 'Scan the sample', type: 'hold', x: 1300, y: 200 },
+  { id: 12, name: 'Upload the report', type: 'order', x: 1700, y: 300 },
+  { id: 13, name: 'Swipe the lab pass', type: 'swipe', x: 1500, y: 450 },
+  { id: 14, name: 'Chart the course', type: 'order', x: 2400, y: 250 },
+  { id: 15, name: 'Align the antenna', type: 'tap', x: 2700, y: 450 },
+  { id: 16, name: 'Water the plants', type: 'hold', x: 2450, y: 1500 },
+  { id: 17, name: 'Clean the window', type: 'tap', x: 2700, y: 1700 }
 ];
+tasks.forEach(t => { t.done = false; });
 
-const walls = [
-  { x: 0, y: 0, w: 1200, h: 10 }, { x: 0, y: 790, w: 1200, h: 10 },
-  { x: 0, y: 0, w: 10, h: 800 }, { x: 1190, y: 0, w: 10, h: 800 },
-  { x: 400, y: 0, w: 20, h: 300 }, { x: 400, y: 400, w: 20, h: 400 },
-  { x: 800, y: 0, w: 20, h: 200 }, { x: 800, y: 300, w: 20, h: 500 },
-  { x: 0, y: 400, w: 250, h: 20 }, { x: 900, y: 400, w: 300, h: 20 }
-];
+const walls = [];
+function addWallsAround(r) {
+  const t = 20;
+  walls.push({ x: r.x, y: r.y, w: r.w, h: t });
+  walls.push({ x: r.x, y: r.y + r.h - t, w: r.w, h: t });
+  walls.push({ x: r.x, y: r.y, w: t, h: r.h });
+  walls.push({ x: r.x + r.w - t, y: r.y, w: t, h: r.h });
+}
+rooms.forEach(addWallsAround);
+
+function inWalkable(x, y) {
+  const r = 14;
+  for (const rm of rooms) {
+    if (x - r > rm.x + 20 && x + r < rm.x + rm.w - 20 && y - r > rm.y + 20 && y + r < rm.y + rm.h - 20) return true;
+  }
+  for (const h of halls) {
+    if (x - r > h.x && x + r < h.x + h.w && y - r > h.y && y + r < h.y + h.h) return true;
+  }
+  for (const rm of rooms) {
+    for (const h of halls) {
+      const nearDoor = x > Math.min(rm.x, h.x) - 30 && x < Math.max(rm.x + rm.w, h.x + h.w) + 30 && y > Math.min(rm.y, h.y) - 30 && y < Math.max(rm.y + rm.h, h.y + h.h) + 30;
+      if (nearDoor && x - r > h.x && x + r < h.x + h.w && y - r > h.y && y + r < h.y + h.h) return true;
+    }
+  }
+  return false;
+}
+
+function hitsWall(x, y) {
+  const r = 14;
+  for (const rm of rooms) {
+    const insideRoom = x > rm.x && x < rm.x + rm.w && y > rm.y && y < rm.y + rm.h;
+    if (insideRoom) {
+      if (x - r > rm.x + 20 && x + r < rm.x + rm.w - 20 && y - r > rm.y + 20 && y + r < rm.y + rm.h - 20) return false;
+      for (const h of halls) {
+        if (x - r > h.x && x + r < h.x + h.w && y - r > h.y && y + r < h.y + h.h) return false;
+      }
+      return true;
+    }
+  }
+  for (const h of halls) {
+    if (x - r > h.x && x + r < h.x + h.w && y - r > h.y && y + r < h.y + h.h) return false;
+  }
+  return true;
+}
 
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
 window.addEventListener('resize', resize);
@@ -121,14 +206,23 @@ function nearTask() {
   const me = players[myId];
   if (!me) return null;
   for (const t of tasks) {
-    if (!t.done && Math.hypot(t.x - me.x, t.y - me.y) < 50) return t;
+    if (!t.done && Math.hypot(t.x - me.x, t.y - me.y) < 60) return t;
   }
   return null;
 }
 
+function currentRoomName() {
+  const me = players[myId];
+  if (!me) return '';
+  for (const rm of rooms) {
+    if (me.x > rm.x && me.x < rm.x + rm.w && me.y > rm.y && me.y < rm.y + rm.h) return rm.name;
+  }
+  return 'Hallway';
+}
+
 function updateHud() {
   const done = tasks.filter(t => t.done).length;
-  let text = 'Room code: ' + roomCode + '   Tasks: ' + done + '/' + tasks.length;
+  let text = 'Room code: ' + roomCode + '   Tasks: ' + done + '/' + tasks.length + '   ' + currentRoomName();
   if (done === tasks.length) text += '   ALL DONE!';
   document.getElementById('hud').textContent = text;
 }
@@ -137,17 +231,22 @@ const mini = document.getElementById('mini');
 const miniTitle = document.getElementById('miniTitle');
 const miniBody = document.getElementById('miniBody');
 
+function clearHold() {
+  if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+}
+
 function closeMini() {
   mini.style.display = 'none';
   miniOpen = false;
   miniBody.innerHTML = '';
-  if (fuelTimer) { clearInterval(fuelTimer); fuelTimer = null; }
+  clearHold();
 }
 document.getElementById('miniClose').onclick = closeMini;
 
 function finishTask(t) {
   t.done = true;
   updateHud();
+  clearHold();
   miniTitle.textContent = 'Task complete!';
   miniBody.innerHTML = '';
   setTimeout(closeMini, 800);
@@ -160,8 +259,10 @@ function openTask(t) {
   mini.style.display = 'flex';
   miniTitle.textContent = t.name;
   if (t.type === 'wires') startWires(t);
-  if (t.type === 'fuel') startFuel(t);
+  if (t.type === 'hold') startHold(t);
   if (t.type === 'swipe') startSwipe(t);
+  if (t.type === 'tap') startTap(t);
+  if (t.type === 'order') startOrder(t);
 }
 
 document.getElementById('taskBtn').onclick = () => {
@@ -174,8 +275,7 @@ function startWires(t) {
   const right = colors.slice().sort(() => Math.random() - 0.5);
   let picked = null;
   let linkedCount = 0;
-  miniBody.innerHTML = '<div style="font-size:14px;margin-bottom:6px">Tap a wire on the left, then the same color on the right</div>';
-  const rows = [];
+  miniBody.innerHTML = '<div class="hint">Tap a wire on the left, then the same color on the right</div>';
   for (let i = 0; i < 4; i++) {
     const row = document.createElement('div');
     row.className = 'wireRow';
@@ -188,10 +288,10 @@ function startWires(t) {
     row.appendChild(l);
     row.appendChild(r);
     miniBody.appendChild(row);
-    rows.push({ l: l, r: r, lc: colors[i], rc: right[i] });
     l.onclick = () => {
       if (l.classList.contains('linked')) return;
-      rows.forEach(x => x.l.classList.remove('picked'));
+      const all = miniBody.querySelectorAll('.wireDot');
+      all.forEach(x => x.classList.remove('picked'));
       l.classList.add('picked');
       picked = { el: l, color: colors[i] };
     };
@@ -212,23 +312,21 @@ function startWires(t) {
   }
 }
 
-function startFuel(t) {
+function startHold(t) {
   let level = 0;
-  miniBody.innerHTML = '<div style="font-size:14px">Hold the button until the tank is full</div><div id="fuelBar"><div id="fuelFill"></div></div><button id="fuelBtn">Hold to fill</button>';
-  const fill = document.getElementById('fuelFill');
-  const btn = document.getElementById('fuelBtn');
+  miniBody.innerHTML = '<div class="hint">Hold the button until the bar is full</div><div class="bar"><div class="barFill" id="holdFill"></div></div><button class="bigBtn" id="holdBtn">Hold</button>';
+  const fill = document.getElementById('holdFill');
+  const btn = document.getElementById('holdBtn');
   function startFill(e) {
     e.preventDefault();
-    if (fuelTimer) return;
-    fuelTimer = setInterval(() => {
+    if (holdTimer) return;
+    holdTimer = setInterval(() => {
       level += 2;
       fill.style.width = Math.min(level, 100) + '%';
-      if (level >= 100) { clearInterval(fuelTimer); fuelTimer = null; finishTask(t); }
+      if (level >= 100) { finishTask(t); }
     }, 50);
   }
-  function stopFill() {
-    if (fuelTimer) { clearInterval(fuelTimer); fuelTimer = null; }
-  }
+  function stopFill() { clearHold(); }
   btn.addEventListener('touchstart', startFill, { passive: false });
   btn.addEventListener('mousedown', startFill);
   btn.addEventListener('touchend', stopFill);
@@ -237,7 +335,7 @@ function startFuel(t) {
 }
 
 function startSwipe(t) {
-  miniBody.innerHTML = '<div style="font-size:14px">Drag the card across, not too fast and not too slow</div><div id="swipeTrack"><div id="swipeCard"></div></div><div id="swipeMsg"></div>';
+  miniBody.innerHTML = '<div class="hint">Drag the card across, not too fast and not too slow</div><div id="swipeTrack"><div id="swipeCard"></div></div><div id="swipeMsg"></div>';
   const track = document.getElementById('swipeTrack');
   const card = document.getElementById('swipeCard');
   const msg = document.getElementById('swipeMsg');
@@ -286,12 +384,57 @@ function startSwipe(t) {
   window.addEventListener('mouseup', up);
 }
 
+function startTap(t) {
+  let left = 5;
+  miniBody.innerHTML = '<div class="hint">Tap all 5 dots to clear them</div><div id="field"></div>';
+  const field = document.getElementById('field');
+  for (let i = 0; i < 5; i++) {
+    const d = document.createElement('div');
+    d.className = 'spot';
+    d.style.left = (10 + Math.random() * 75) + '%';
+    d.style.top = (10 + Math.random() * 65) + '%';
+    d.onclick = () => {
+      d.remove();
+      left--;
+      if (left === 0) finishTask(t);
+    };
+    field.appendChild(d);
+  }
+}
+
+function startOrder(t) {
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - 0.5);
+  let next = 1;
+  miniBody.innerHTML = '<div class="hint">Press the numbers in order, from 1 to 9</div><div class="numGrid" id="grid"></div>';
+  const grid = document.getElementById('grid');
+  nums.forEach(n => {
+    const b = document.createElement('button');
+    b.className = 'numBtn';
+    b.textContent = n;
+    b.onclick = () => {
+      if (n === next) {
+        b.classList.add('hit');
+        next++;
+        if (next === 10) finishTask(t);
+      } else {
+        next = 1;
+        grid.querySelectorAll('.numBtn').forEach(x => x.classList.remove('hit'));
+      }
+    };
+    grid.appendChild(b);
+  });
+}
+
 socket.on('errorMsg', showErr);
 
 socket.on('joined', (data) => {
   myId = data.id;
   roomCode = data.code;
   players = data.players;
+  const me = players[myId];
+  me.x = 1500;
+  me.y = 1000;
+  socket.emit('move', { x: me.x, y: me.y });
   document.getElementById('menu').style.display = 'none';
   document.getElementById('hud').style.display = 'block';
   updateHud();
@@ -388,14 +531,7 @@ joyBase.addEventListener('touchmove', (e) => { e.preventDefault(); joyMove(e.tou
 joyBase.addEventListener('touchend', joyEnd);
 joyBase.addEventListener('touchcancel', joyEnd);
 
-function hitsWall(x, y) {
-  const r = 14;
-  for (const w of walls) {
-    if (x + r > w.x && x - r < w.x + w.w && y + r > w.y && y - r < w.y + w.h) return true;
-  }
-  return false;
-}
-
+let hudTick = 0;
 function update() {
   const me = players[myId];
   if (!me) return;
@@ -413,6 +549,8 @@ function update() {
     if (!hitsWall(me.x, ny)) me.y = ny;
     socket.emit('move', { x: me.x, y: me.y });
   }
+  hudTick++;
+  if (hudTick % 20 === 0) updateHud();
   document.getElementById('taskBtn').style.display = (nearTask() && !miniOpen) ? 'block' : 'none';
   for (const id in peers) {
     const other = players[id];
@@ -426,23 +564,34 @@ function update() {
 }
 
 function draw() {
-  ctx.fillStyle = '#111';
+  ctx.fillStyle = '#0b0b10';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const me = players[myId];
   if (!me) return;
   ctx.save();
   ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
-  ctx.fillStyle = '#2c3e50';
-  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-  ctx.fillStyle = '#7f8c8d';
-  for (const w of walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+  ctx.fillStyle = '#1c2530';
+  for (const h of halls) ctx.fillRect(h.x, h.y, h.w, h.h);
+  for (const rm of rooms) {
+    ctx.fillStyle = rm.color;
+    ctx.fillRect(rm.x, rm.y, rm.w, rm.h);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.font = '28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(rm.name, rm.x + rm.w / 2, rm.y + 50);
+  }
+  ctx.strokeStyle = '#7f8c8d';
+  ctx.lineWidth = 6;
+  for (const rm of rooms) ctx.strokeRect(rm.x, rm.y, rm.w, rm.h);
+  ctx.fillStyle = '#1c2530';
+  for (const h of halls) ctx.fillRect(h.x, h.y, h.w, h.h);
   for (const t of tasks) {
     ctx.fillStyle = t.done ? '#27ae60' : '#f1c40f';
     ctx.beginPath();
     ctx.arc(t.x, t.y, 22, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.font = '12px sans-serif';
+    ctx.font = '13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(t.name, t.x, t.y - 30);
   }
