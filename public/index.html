@@ -80,7 +80,6 @@ let keys = {};
 let joy = { x: 0, y: 0 };
 let miniOpen = false;
 let holdTimer = null;
-let animTimer = null;
 let frame = 0;
 
 const rooms = [
@@ -130,20 +129,22 @@ const tasks = [
 ];
 tasks.forEach(t => { t.done = false; });
 
-function inRoom(x, y) {
+function pointOk(x, y) {
   for (const rm of rooms) {
-    if (x - PR > rm.x + 20 && x + PR < rm.x + rm.w - 20 && y - PR > rm.y + 20 && y + PR < rm.y + rm.h - 20) return true;
+    if (x >= rm.x + 20 && x <= rm.x + rm.w - 20 && y >= rm.y + 20 && y <= rm.y + rm.h - 20) return true;
   }
-  return false;
-}
-function inHall(x, y) {
   for (const h of halls) {
-    if (x - PR > h.x && x + PR < h.x + h.w && y - PR > h.y && y + PR < h.y + h.h) return true;
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return true;
   }
   return false;
 }
 function canStand(x, y) {
-  return inRoom(x, y) || inHall(x, y);
+  const r = PR;
+  const pts = [[x, y], [x - r, y], [x + r, y], [x, y - r], [x, y + r], [x - r, y - r], [x + r, y - r], [x - r, y + r], [x + r, y + r]];
+  for (const p of pts) {
+    if (!pointOk(p[0], p[1])) return false;
+  }
+  return true;
 }
 
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
@@ -211,7 +212,6 @@ const miniBody = document.getElementById('miniBody');
 
 function clearTimers() {
   if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
-  if (animTimer) { clearInterval(animTimer); animTimer = null; }
 }
 
 function closeMini() {
