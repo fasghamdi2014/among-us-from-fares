@@ -95,17 +95,17 @@ const rooms = [
 ];
 
 const halls = [
-  { x: 790, y: 350, w: 370, h: 100 },
-  { x: 1450, y: 540, w: 100, h: 170 },
-  { x: 1450, y: 1290, w: 100, h: 170 },
-  { x: 1840, y: 350, w: 370, h: 100 },
-  { x: 1890, y: 950, w: 320, h: 100 },
-  { x: 2450, y: 690, w: 100, h: 620 },
-  { x: 790, y: 950, w: 320, h: 100 },
-  { x: 400, y: 690, w: 100, h: 120 },
-  { x: 400, y: 1190, w: 100, h: 120 },
-  { x: 790, y: 1550, w: 370, h: 100 },
-  { x: 1840, y: 1550, w: 370, h: 100 }
+  { x: 760, y: 340, w: 440, h: 120 },
+  { x: 1440, y: 500, w: 120, h: 240 },
+  { x: 1440, y: 1260, w: 120, h: 220 },
+  { x: 1800, y: 340, w: 440, h: 120 },
+  { x: 1860, y: 940, w: 380, h: 120 },
+  { x: 2440, y: 660, w: 120, h: 680 },
+  { x: 760, y: 940, w: 380, h: 120 },
+  { x: 390, y: 660, w: 120, h: 180 },
+  { x: 390, y: 1160, w: 120, h: 180 },
+  { x: 760, y: 1540, w: 430, h: 120 },
+  { x: 1800, y: 1540, w: 440, h: 120 }
 ];
 
 const tasks = [
@@ -130,9 +130,9 @@ const tasks = [
 ];
 tasks.forEach(t => { t.done = false; });
 
-function inRoom(x, y, pad) {
+function inRoom(x, y) {
   for (const rm of rooms) {
-    if (x - PR > rm.x + 20 - pad && x + PR < rm.x + rm.w - 20 + pad && y - PR > rm.y + 20 - pad && y + PR < rm.y + rm.h - 20 + pad) return true;
+    if (x - PR > rm.x + 20 && x + PR < rm.x + rm.w - 20 && y - PR > rm.y + 20 && y + PR < rm.y + rm.h - 20) return true;
   }
   return false;
 }
@@ -143,7 +143,7 @@ function inHall(x, y) {
   return false;
 }
 function canStand(x, y) {
-  return inRoom(x, y, 0) || inHall(x, y);
+  return inRoom(x, y) || inHall(x, y);
 }
 
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
@@ -683,9 +683,8 @@ function drawHall(h) {
   }
 }
 
-function drawWorld(me) {
+function drawWorld() {
   for (const rm of rooms) drawRoomFloor(rm);
-  for (const h of halls) drawHall(h);
   ctx.strokeStyle = '#2c3640';
   ctx.lineWidth = 8;
   for (const rm of rooms) ctx.strokeRect(rm.x, rm.y, rm.w, rm.h);
@@ -727,7 +726,7 @@ function drawWorld(me) {
   }
 }
 
-function drawMap(me) {
+function drawMap() {
   const w = mapCanvas.width, h = mapCanvas.height;
   const sx = w / WORLD_W, sy = h / WORLD_H;
   mctx.clearRect(0, 0, w, h);
@@ -757,9 +756,9 @@ function draw() {
   if (!me) return;
   ctx.save();
   ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
-  drawWorld(me);
+  drawWorld();
   ctx.restore();
-  drawMap(me);
+  drawMap();
 }
 
 function loop() {
