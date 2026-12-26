@@ -6,18 +6,23 @@
 <title>Shadow Station</title>
 <style>
   html, body { margin: 0; padding: 0; background: #111; color: #fff; font-family: sans-serif; overflow: hidden; height: 100%; touch-action: none; }
-  #menu { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #111; z-index: 10; }
-  #menu h1 { margin: 0 0 10px 0; }
-  #menu input, #menu button { font-size: 18px; padding: 12px; border-radius: 8px; border: none; width: 240px; box-sizing: border-box; }
-  #menu button { background: #3498db; color: #fff; }
-  #err { color: #ff7675; height: 20px; }
+  .screen { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #111; z-index: 10; overflow-y: auto; }
+  .screen h1 { margin: 0 0 6px 0; }
+  .screen input, .screen button { font-size: 18px; padding: 12px; border-radius: 8px; border: none; width: 250px; box-sizing: border-box; }
+  .screen button { background: #3498db; color: #fff; }
+  .screen button.alt { background: #7f8c8d; }
+  .screen button.go { background: #27ae60; }
+  #err { color: #ff7675; min-height: 20px; }
   #game { display: block; width: 100vw; height: 100vh; }
   #hud { position: fixed; top: 8px; left: 8px; z-index: 5; font-size: 14px; background: rgba(0,0,0,0.5); padding: 6px 10px; border-radius: 8px; }
   #muteBtn { position: fixed; top: 44px; left: 8px; z-index: 5; font-size: 14px; padding: 8px 12px; border: none; border-radius: 8px; background: #2ecc71; color: #fff; }
-  #taskBtn { position: fixed; right: 24px; bottom: 40px; z-index: 5; font-size: 18px; padding: 18px 22px; border: none; border-radius: 50%; background: #f1c40f; color: #000; display: none; }
-  #joyBase { position: fixed; left: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.15); z-index: 5; }
+  #taskBtn, #killBtn, #reportBtn { position: fixed; z-index: 5; font-size: 16px; padding: 16px 18px; border: none; border-radius: 50%; display: none; color: #000; }
+  #taskBtn { right: 24px; bottom: 40px; background: #f1c40f; }
+  #killBtn { right: 24px; bottom: 120px; background: #e74c3c; color: #fff; }
+  #reportBtn { right: 110px; bottom: 40px; background: #ecf0f1; }
+  #joyBase { position: fixed; left: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.15); z-index: 5; display: none; }
   #joyKnob { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.6); }
-  #mapCanvas { position: fixed; top: 8px; right: 8px; z-index: 6; background: rgba(0,0,0,0.6); border: 2px solid #7f8c8d; border-radius: 8px; width: 150px; height: 100px; }
+  #mapCanvas { position: fixed; top: 8px; right: 8px; z-index: 6; background: rgba(0,0,0,0.6); border: 2px solid #7f8c8d; border-radius: 8px; width: 150px; height: 100px; display: none; }
   #mapCanvas.big { width: 90vw; height: 60vw; max-height: 80vh; top: 10vh; right: 5vw; z-index: 30; }
   #mini { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); z-index: 20; display: none; align-items: center; justify-content: center; }
   #miniBox { background: #2c3e50; border-radius: 16px; padding: 20px; width: 320px; max-width: 90vw; text-align: center; }
@@ -38,23 +43,53 @@
   .numBtn { padding: 16px 0; font-size: 20px; border: none; border-radius: 10px; background: #3498db; color: #fff; }
   .numBtn.hit { background: #27ae60; }
   #anim { background: #1a252f; border-radius: 10px; margin: 8px auto; display: block; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 280px; }
+  .swatch { width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; }
+  .swatch.mine { border-color: #fff; }
+  .swatch.taken { opacity: 0.25; }
+  .plist { font-size: 15px; text-align: center; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row button { width: 120px; }
+  #overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(0,0,0,0.9); font-size: 28px; text-align: center; }
+  #overlay .big { font-size: 44px; font-weight: bold; margin: 10px; }
+  #voteList button { display: block; margin: 6px auto; }
 </style>
 </head>
 <body>
-<div id="menu">
+
+<div class="screen" id="menu" style="display:flex">
   <h1>Shadow Station</h1>
   <input id="nameInput" placeholder="Your name" maxlength="12">
   <button id="createBtn">Create room</button>
   <input id="codeInput" placeholder="Room code" maxlength="4">
   <button id="joinBtn">Join room</button>
+  <button id="testBtn" class="alt">Test mode (bots)</button>
   <div id="err"></div>
 </div>
+
+<div class="screen" id="lobby">
+  <h1>Lobby</h1>
+  <div id="lobbyCode"></div>
+  <div class="plist" id="lobbyPlayers"></div>
+  <div>Pick your color</div>
+  <div class="swatches" id="swatches"></div>
+  <div id="hostSettings">
+    <div class="row"><span>Impostors</span><button id="impBtn" class="alt">1</button></div>
+    <div class="row" style="margin-top:8px"><span>Meeting seconds</span><button id="meetBtn" class="alt">60</button></div>
+  </div>
+  <div id="lobbyInfo"></div>
+  <button id="startBtn" class="go">Start game</button>
+</div>
+
+<div id="overlay"></div>
 <div id="hud" style="display:none"></div>
 <button id="muteBtn" style="display:none">Mic on</button>
-<button id="taskBtn">Do task</button>
+<button id="taskBtn">Task</button>
+<button id="killBtn">Kill</button>
+<button id="reportBtn">Report</button>
 <canvas id="game"></canvas>
-<canvas id="mapCanvas" width="300" height="200" style="display:none"></canvas>
-<div id="joyBase" style="display:none"><div id="joyKnob"></div></div>
+<canvas id="mapCanvas" width="300" height="200"></canvas>
+<div id="joyBase"><div id="joyKnob"></div></div>
 <div id="audioBox"></div>
 <div id="mini"><div id="miniBox"><div id="miniTitle"></div><div id="miniBody"></div><button id="miniClose">Close</button></div></div>
 
@@ -69,6 +104,8 @@ const WORLD_W = 3000, WORLD_H = 2000;
 const HEAR_DIST = 350;
 const SPEED = 4;
 const PR = 14;
+const KILL_RANGE = 90;
+const KILL_COOLDOWN = 20000;
 
 let myId = null;
 let roomCode = '';
@@ -81,6 +118,17 @@ let joy = { x: 0, y: 0 };
 let miniOpen = false;
 let holdTimer = null;
 let frame = 0;
+let testMode = false;
+let inGame = false;
+let myRole = 'crew';
+let iAmAlive = true;
+let isHost = false;
+let lobbyData = null;
+let lastKillAt = 0;
+let inMeeting = false;
+let myVoted = false;
+let bodies = [];
+let effects = [];
 
 const rooms = [
   { name: 'Cafeteria', x: 1100, y: 700, w: 800, h: 600, color: '#34495e', tile: '#3d566e' },
@@ -151,7 +199,17 @@ function resize() { canvas.width = window.innerWidth; canvas.height = window.inn
 window.addEventListener('resize', resize);
 resize();
 
+function showScreen(id) {
+  ['menu', 'lobby'].forEach(s => { document.getElementById(s).style.display = (s === id) ? 'flex' : 'none'; });
+}
 function showErr(m) { document.getElementById('err').textContent = m; }
+
+const overlay = document.getElementById('overlay');
+function showOverlay(html, ms) {
+  overlay.innerHTML = html;
+  overlay.style.display = 'flex';
+  if (ms) setTimeout(() => { overlay.style.display = 'none'; }, ms);
+}
 
 async function startMic() {
   try {
@@ -183,7 +241,7 @@ mapCanvas.onclick = () => { mapCanvas.classList.toggle('big'); };
 
 function nearTask() {
   const me = players[myId];
-  if (!me) return null;
+  if (!me || !iAmAlive) return null;
   for (const t of tasks) {
     if (!t.done && Math.hypot(t.x - me.x, t.y - me.y) < 60) return t;
   }
@@ -201,8 +259,8 @@ function currentRoomName() {
 
 function updateHud() {
   const done = tasks.filter(t => t.done).length;
-  let text = 'Room ' + roomCode + '  Tasks ' + done + '/' + tasks.length + '  ' + currentRoomName();
-  if (done === tasks.length) text += '  ALL DONE!';
+  let text = (testMode ? 'TEST MODE' : 'Room ' + roomCode) + '  Tasks ' + done + '/' + tasks.length + '  ' + currentRoomName();
+  if (inGame) text += '  You: ' + (myRole === 'impostor' ? 'IMPOSTOR' : 'CREW') + (iAmAlive ? '' : ' (ghost)');
   document.getElementById('hud').textContent = text;
 }
 
@@ -213,7 +271,6 @@ const miniBody = document.getElementById('miniBody');
 function clearTimers() {
   if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
 }
-
 function closeMini() {
   mini.style.display = 'none';
   miniOpen = false;
@@ -232,7 +289,7 @@ function finishTask(t) {
 }
 
 function openTask(t) {
-  if (miniOpen) return;
+  if (miniOpen || inMeeting) return;
   miniOpen = true;
   joy.x = 0; joy.y = 0;
   mini.style.display = 'flex';
@@ -243,122 +300,55 @@ function openTask(t) {
   else if (t.type === 'order') startOrder(t);
   else startAnimated(t);
 }
-
-document.getElementById('taskBtn').onclick = () => {
-  const t = nearTask();
-  if (t) openTask(t);
-};
+document.getElementById('taskBtn').onclick = () => { const t = nearTask(); if (t) openTask(t); };
 
 function startAnimated(t) {
   miniBody.innerHTML = '<div class="hint" id="animHint"></div><canvas id="anim" width="280" height="200"></canvas><button class="bigBtn" id="holdBtn">Hold</button>';
-  const hints = {
-    trash: 'Hold to push the trash bag into the bin',
-    fuel: 'Hold to fill the fuel tank',
-    cool: 'Hold to cool the reactor core',
-    scan: 'Hold to scan the sample',
-    plants: 'Hold to water the plants',
-    window: 'Hold to wipe the window clean'
-  };
+  const hints = { trash: 'Hold to push the trash bag into the bin', fuel: 'Hold to fill the fuel tank', cool: 'Hold to cool the reactor core', scan: 'Hold to scan the sample', plants: 'Hold to water the plants', window: 'Hold to wipe the window clean' };
   document.getElementById('animHint').textContent = hints[t.type] || 'Hold the button';
-  const ac = document.getElementById('anim');
-  const a = ac.getContext('2d');
+  const a = document.getElementById('anim').getContext('2d');
   const btn = document.getElementById('holdBtn');
   let p = 0;
   let holding = false;
   function drawAnim() {
-    a.clearRect(0, 0, 280, 200);
     a.fillStyle = '#1a252f';
     a.fillRect(0, 0, 280, 200);
     if (t.type === 'trash') {
-      a.fillStyle = '#7f8c8d';
-      a.fillRect(190, 90, 70, 90);
-      a.fillStyle = '#95a5a6';
-      a.fillRect(184, 82, 82, 12);
+      a.fillStyle = '#7f8c8d'; a.fillRect(190, 90, 70, 90);
+      a.fillStyle = '#95a5a6'; a.fillRect(184, 82, 82, 12);
       const bx = 30 + p * 1.6;
       const by = 140 - Math.sin(p / 100 * Math.PI) * 60;
-      a.fillStyle = '#2c3e50';
-      a.beginPath();
-      a.arc(bx, by, 28, 0, Math.PI * 2);
-      a.fill();
-      a.fillStyle = '#34495e';
-      a.fillRect(bx - 6, by - 38, 12, 14);
-      a.fillStyle = '#7f8c8d';
-      a.fillRect(0, 168, 280, 32);
+      a.fillStyle = '#2c3e50'; a.beginPath(); a.arc(bx, by, 28, 0, Math.PI * 2); a.fill();
+      a.fillStyle = '#34495e'; a.fillRect(bx - 6, by - 38, 12, 14);
+      a.fillStyle = '#7f8c8d'; a.fillRect(0, 168, 280, 32);
     } else if (t.type === 'fuel') {
-      a.strokeStyle = '#ecf0f1';
-      a.lineWidth = 4;
-      a.strokeRect(100, 30, 80, 140);
-      a.fillStyle = '#e67e22';
-      const h = 136 * p / 100;
-      a.fillRect(102, 168 - h, 76, h);
-      a.fillStyle = '#bdc3c7';
-      a.fillRect(40, 60, 40, 14);
-      a.fillRect(70, 60, 30, 8);
+      a.strokeStyle = '#ecf0f1'; a.lineWidth = 4; a.strokeRect(100, 30, 80, 140);
+      a.fillStyle = '#e67e22'; const h = 136 * p / 100; a.fillRect(102, 168 - h, 76, h);
     } else if (t.type === 'cool') {
       a.fillStyle = 'rgb(' + Math.floor(231 - p * 1.5) + ',' + Math.floor(76 + p * 1.2) + ',' + Math.floor(60 + p * 1.9) + ')';
-      a.beginPath();
-      a.arc(140, 100, 60 + Math.sin(frame / 5) * 3, 0, Math.PI * 2);
-      a.fill();
-      a.fillStyle = 'rgba(255,255,255,0.8)';
-      for (let i = 0; i < 5; i++) {
-        const yy = (frame * 3 + i * 40) % 200;
-        a.fillRect(40 + i * 45, yy, 4, 10);
-      }
+      a.beginPath(); a.arc(140, 100, 60 + Math.sin(frame / 5) * 3, 0, Math.PI * 2); a.fill();
     } else if (t.type === 'scan') {
-      a.fillStyle = '#2ecc71';
-      a.beginPath();
-      a.arc(140, 110, 40, 0, Math.PI * 2);
-      a.fill();
-      a.fillStyle = '#1a252f';
-      a.beginPath();
-      a.arc(128, 100, 8, 0, Math.PI * 2);
-      a.arc(155, 118, 6, 0, Math.PI * 2);
-      a.fill();
-      const sy = 30 + p * 1.6;
-      a.fillStyle = 'rgba(52,152,219,0.7)';
-      a.fillRect(60, sy, 160, 6);
+      a.fillStyle = '#2ecc71'; a.beginPath(); a.arc(140, 110, 40, 0, Math.PI * 2); a.fill();
+      a.fillStyle = 'rgba(52,152,219,0.7)'; a.fillRect(60, 30 + p * 1.6, 160, 6);
     } else if (t.type === 'plants') {
-      a.fillStyle = '#6d4c41';
-      a.fillRect(110, 140, 60, 40);
-      a.strokeStyle = '#27ae60';
-      a.lineWidth = 6;
-      a.beginPath();
-      a.moveTo(140, 140);
-      a.lineTo(140, 140 - p * 0.9);
-      a.stroke();
+      a.fillStyle = '#6d4c41'; a.fillRect(110, 140, 60, 40);
+      a.strokeStyle = '#27ae60'; a.lineWidth = 6; a.beginPath(); a.moveTo(140, 140); a.lineTo(140, 140 - p * 0.9); a.stroke();
       a.fillStyle = '#2ecc71';
       if (p > 30) { a.beginPath(); a.arc(125, 140 - p * 0.6, 12, 0, Math.PI * 2); a.fill(); }
       if (p > 60) { a.beginPath(); a.arc(158, 140 - p * 0.8, 14, 0, Math.PI * 2); a.fill(); }
-      if (holding) {
-        a.fillStyle = '#3498db';
-        for (let i = 0; i < 6; i++) a.fillRect(60 + i * 14, (frame * 4 + i * 20) % 120, 4, 10);
-      }
     } else if (t.type === 'window') {
-      a.fillStyle = '#5dade2';
-      a.fillRect(40, 20, 200, 160);
-      a.fillStyle = 'rgba(70,50,30,' + (0.85 - p * 0.0085) + ')';
-      a.fillRect(40, 20, 200, 160);
-      a.fillStyle = '#ecf0f1';
-      const wx = 40 + (p / 100) * 200;
-      a.fillRect(wx - 6, 20, 12, 160);
+      a.fillStyle = '#5dade2'; a.fillRect(40, 20, 200, 160);
+      a.fillStyle = 'rgba(70,50,30,' + (0.85 - p * 0.0085) + ')'; a.fillRect(40, 20, 200, 160);
+      a.fillStyle = '#ecf0f1'; a.fillRect(40 + (p / 100) * 200 - 6, 20, 12, 160);
     }
   }
   drawAnim();
   function startHold(e) {
-    e.preventDefault();
-    holding = true;
+    e.preventDefault(); holding = true;
     if (holdTimer) return;
-    holdTimer = setInterval(() => {
-      p += 1.6;
-      frame++;
-      drawAnim();
-      if (p >= 100) { finishTask(t); }
-    }, 40);
+    holdTimer = setInterval(() => { p += 1.6; frame++; drawAnim(); if (p >= 100) finishTask(t); }, 40);
   }
-  function stopHold() {
-    holding = false;
-    if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
-  }
+  function stopHold() { holding = false; if (holdTimer) { clearInterval(holdTimer); holdTimer = null; } }
   btn.addEventListener('touchstart', startHold, { passive: false });
   btn.addEventListener('mousedown', startHold);
   btn.addEventListener('touchend', stopHold);
@@ -369,40 +359,25 @@ function startAnimated(t) {
 function startWires(t) {
   const colors = ['#e74c3c', '#3498db', '#f1c40f', '#2ecc71'];
   const right = colors.slice().sort(() => Math.random() - 0.5);
-  let picked = null;
-  let linkedCount = 0;
+  let picked = null; let linked = 0;
   miniBody.innerHTML = '<div class="hint">Tap a wire on the left, then the same color on the right</div>';
   for (let i = 0; i < 4; i++) {
-    const row = document.createElement('div');
-    row.className = 'wireRow';
-    const l = document.createElement('div');
-    l.className = 'wireDot';
-    l.style.background = colors[i];
-    const r = document.createElement('div');
-    r.className = 'wireDot';
-    r.style.background = right[i];
-    row.appendChild(l);
-    row.appendChild(r);
-    miniBody.appendChild(row);
+    const row = document.createElement('div'); row.className = 'wireRow';
+    const l = document.createElement('div'); l.className = 'wireDot'; l.style.background = colors[i];
+    const r = document.createElement('div'); r.className = 'wireDot'; r.style.background = right[i];
+    row.appendChild(l); row.appendChild(r); miniBody.appendChild(row);
     l.onclick = () => {
       if (l.classList.contains('linked')) return;
       miniBody.querySelectorAll('.wireDot').forEach(x => x.classList.remove('picked'));
-      l.classList.add('picked');
-      picked = { el: l, color: colors[i] };
+      l.classList.add('picked'); picked = { el: l, color: colors[i] };
     };
     r.onclick = () => {
       if (!picked || r.classList.contains('linked')) return;
       if (picked.color === right[i]) {
-        picked.el.classList.remove('picked');
-        picked.el.classList.add('linked');
-        r.classList.add('linked');
-        picked = null;
-        linkedCount++;
-        if (linkedCount === 4) finishTask(t);
-      } else {
-        picked.el.classList.remove('picked');
-        picked = null;
-      }
+        picked.el.classList.remove('picked'); picked.el.classList.add('linked'); r.classList.add('linked');
+        picked = null; linked++;
+        if (linked === 4) finishTask(t);
+      } else { picked.el.classList.remove('picked'); picked = null; }
     };
   }
 }
@@ -412,29 +387,20 @@ function startSwipe(t) {
   const track = document.getElementById('swipeTrack');
   const card = document.getElementById('swipeCard');
   const msg = document.getElementById('swipeMsg');
-  let dragging = false;
-  let startTime = 0;
+  let dragging = false; let startTime = 0;
   function posFrom(e) {
     const p = e.touches ? e.touches[0] : e;
     const r = track.getBoundingClientRect();
-    let x = p.clientX - r.left - 40;
-    const max = r.width - 84;
-    if (x < 4) x = 4;
-    if (x > max) x = max;
+    let x = p.clientX - r.left - 40; const max = r.width - 84;
+    if (x < 4) x = 4; if (x > max) x = max;
     return { x: x, max: max };
   }
-  function down(e) {
-    e.preventDefault();
-    dragging = true;
-    startTime = Date.now();
-    msg.textContent = '';
-    card.style.left = '4px';
-  }
+  card.addEventListener('touchstart', (e) => { e.preventDefault(); dragging = true; startTime = Date.now(); msg.textContent = ''; }, { passive: false });
+  card.addEventListener('mousedown', (e) => { e.preventDefault(); dragging = true; startTime = Date.now(); msg.textContent = ''; });
   function move(e) {
     if (!dragging) return;
     e.preventDefault();
-    const p = posFrom(e);
-    card.style.left = p.x + 'px';
+    const p = posFrom(e); card.style.left = p.x + 'px';
     if (p.x >= p.max - 2) {
       dragging = false;
       const ms = Date.now() - startTime;
@@ -443,14 +409,7 @@ function startSwipe(t) {
       else finishTask(t);
     }
   }
-  function up() {
-    if (!dragging) return;
-    dragging = false;
-    msg.textContent = 'Swipe all the way across';
-    card.style.left = '4px';
-  }
-  card.addEventListener('touchstart', down, { passive: false });
-  card.addEventListener('mousedown', down);
+  function up() { if (!dragging) return; dragging = false; msg.textContent = 'Swipe all the way across'; card.style.left = '4px'; }
   window.addEventListener('touchmove', move, { passive: false });
   window.addEventListener('mousemove', move);
   window.addEventListener('touchend', up);
@@ -462,15 +421,9 @@ function startTap(t) {
   miniBody.innerHTML = '<div class="hint">Tap all 5 dots to clear them</div><div id="field"></div>';
   const field = document.getElementById('field');
   for (let i = 0; i < 5; i++) {
-    const d = document.createElement('div');
-    d.className = 'spot';
-    d.style.left = (10 + Math.random() * 75) + '%';
-    d.style.top = (10 + Math.random() * 65) + '%';
-    d.onclick = () => {
-      d.remove();
-      left--;
-      if (left === 0) finishTask(t);
-    };
+    const d = document.createElement('div'); d.className = 'spot';
+    d.style.left = (10 + Math.random() * 75) + '%'; d.style.top = (10 + Math.random() * 65) + '%';
+    d.onclick = () => { d.remove(); left--; if (left === 0) finishTask(t); };
     field.appendChild(d);
   }
 }
@@ -481,293 +434,11 @@ function startOrder(t) {
   miniBody.innerHTML = '<div class="hint">Press the numbers in order, from 1 to 9</div><div class="numGrid" id="grid"></div>';
   const grid = document.getElementById('grid');
   nums.forEach(n => {
-    const b = document.createElement('button');
-    b.className = 'numBtn';
-    b.textContent = n;
+    const b = document.createElement('button'); b.className = 'numBtn'; b.textContent = n;
     b.onclick = () => {
-      if (n === next) {
-        b.classList.add('hit');
-        next++;
-        if (next === 10) finishTask(t);
-      } else {
-        next = 1;
-        grid.querySelectorAll('.numBtn').forEach(x => x.classList.remove('hit'));
-      }
+      if (n === next) { b.classList.add('hit'); next++; if (next === 10) finishTask(t); }
+      else { next = 1; grid.querySelectorAll('.numBtn').forEach(x => x.classList.remove('hit')); }
     };
     grid.appendChild(b);
   });
 }
-
-socket.on('errorMsg', showErr);
-
-socket.on('joined', (data) => {
-  myId = data.id;
-  roomCode = data.code;
-  players = data.players;
-  const me = players[myId];
-  me.x = 1500;
-  me.y = 1000;
-  socket.emit('move', { x: me.x, y: me.y });
-  document.getElementById('menu').style.display = 'none';
-  document.getElementById('hud').style.display = 'block';
-  updateHud();
-  document.getElementById('muteBtn').style.display = 'block';
-  document.getElementById('joyBase').style.display = 'block';
-  mapCanvas.style.display = 'block';
-  for (const id in players) {
-    if (id !== myId) connectTo(id, true);
-  }
-});
-
-socket.on('playerJoined', (p) => { players[p.id] = p; });
-socket.on('playerMoved', (d) => { if (players[d.id]) { players[d.id].x = d.x; players[d.id].y = d.y; } });
-socket.on('playerLeft', (id) => {
-  delete players[id];
-  if (peers[id]) { peers[id].pc.close(); delete peers[id]; }
-  const el = document.getElementById('audio-' + id);
-  if (el) el.remove();
-});
-
-function connectTo(id, initiator) {
-  if (peers[id]) return peers[id];
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-  const peer = { pc: pc, audio: null };
-  peers[id] = peer;
-  if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-  pc.onicecandidate = (e) => {
-    if (e.candidate) socket.emit('signal', { to: id, signal: { candidate: e.candidate } });
-  };
-  pc.ontrack = (e) => {
-    let el = document.getElementById('audio-' + id);
-    if (!el) {
-      el = document.createElement('audio');
-      el.id = 'audio-' + id;
-      el.autoplay = true;
-      document.getElementById('audioBox').appendChild(el);
-    }
-    el.srcObject = e.streams[0];
-    el.volume = 0;
-    peer.audio = el;
-  };
-  if (initiator) {
-    pc.onnegotiationneeded = async () => {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      socket.emit('signal', { to: id, signal: { sdp: pc.localDescription } });
-    };
-  }
-  return peer;
-}
-
-socket.on('signal', async (data) => {
-  const id = data.from;
-  const peer = connectTo(id, false);
-  const pc = peer.pc;
-  if (data.signal.sdp) {
-    await pc.setRemoteDescription(data.signal.sdp);
-    if (data.signal.sdp.type === 'offer') {
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      socket.emit('signal', { to: id, signal: { sdp: pc.localDescription } });
-    }
-  } else if (data.signal.candidate) {
-    try { await pc.addIceCandidate(data.signal.candidate); } catch (e) {}
-  }
-});
-
-window.addEventListener('keydown', (e) => {
-  keys[e.key.toLowerCase()] = true;
-  if (e.key.toLowerCase() === 'e' && !miniOpen) { const t = nearTask(); if (t) openTask(t); }
-});
-window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
-
-const joyBase = document.getElementById('joyBase');
-const joyKnob = document.getElementById('joyKnob');
-function joyMove(touch) {
-  const r = joyBase.getBoundingClientRect();
-  let dx = touch.clientX - (r.left + r.width / 2);
-  let dy = touch.clientY - (r.top + r.height / 2);
-  const max = 50;
-  const len = Math.sqrt(dx * dx + dy * dy);
-  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
-  joyKnob.style.left = (40 + dx) + 'px';
-  joyKnob.style.top = (40 + dy) + 'px';
-  joy.x = dx / max;
-  joy.y = dy / max;
-}
-function joyEnd() {
-  joyKnob.style.left = '40px';
-  joyKnob.style.top = '40px';
-  joy.x = 0; joy.y = 0;
-}
-joyBase.addEventListener('touchstart', (e) => { e.preventDefault(); joyMove(e.touches[0]); }, { passive: false });
-joyBase.addEventListener('touchmove', (e) => { e.preventDefault(); joyMove(e.touches[0]); }, { passive: false });
-joyBase.addEventListener('touchend', joyEnd);
-joyBase.addEventListener('touchcancel', joyEnd);
-
-let hudTick = 0;
-function update() {
-  const me = players[myId];
-  if (!me) return;
-  let dx = joy.x, dy = joy.y;
-  if (keys['arrowleft'] || keys['a']) dx -= 1;
-  if (keys['arrowright'] || keys['d']) dx += 1;
-  if (keys['arrowup'] || keys['w']) dy -= 1;
-  if (keys['arrowdown'] || keys['s']) dy += 1;
-  const len = Math.sqrt(dx * dx + dy * dy);
-  if (len > 1) { dx /= len; dy /= len; }
-  if (!miniOpen && (dx !== 0 || dy !== 0)) {
-    const nx = me.x + dx * SPEED;
-    const ny = me.y + dy * SPEED;
-    if (canStand(nx, me.y)) me.x = nx;
-    if (canStand(me.x, ny)) me.y = ny;
-    socket.emit('move', { x: me.x, y: me.y });
-  }
-  hudTick++;
-  if (hudTick % 20 === 0) updateHud();
-  document.getElementById('taskBtn').style.display = (nearTask() && !miniOpen) ? 'block' : 'none';
-  for (const id in peers) {
-    const other = players[id];
-    const peer = peers[id];
-    if (!other || !peer.audio) continue;
-    const d = Math.hypot(other.x - me.x, other.y - me.y);
-    let v = 1 - d / HEAR_DIST;
-    if (v < 0) v = 0;
-    peer.audio.volume = v;
-  }
-}
-
-function drawRoomFloor(rm) {
-  ctx.fillStyle = rm.color;
-  ctx.fillRect(rm.x, rm.y, rm.w, rm.h);
-  ctx.fillStyle = rm.tile;
-  const s = 50;
-  for (let tx = rm.x + 20; tx < rm.x + rm.w - 20; tx += s) {
-    for (let ty = rm.y + 20; ty < rm.y + rm.h - 20; ty += s) {
-      if (((tx - rm.x) / s + (ty - rm.y) / s) % 2 === 0) ctx.fillRect(tx, ty, s, s);
-    }
-  }
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 1;
-  for (let tx = rm.x + 20; tx <= rm.x + rm.w - 20; tx += s) {
-    ctx.beginPath(); ctx.moveTo(tx, rm.y + 20); ctx.lineTo(tx, rm.y + rm.h - 20); ctx.stroke();
-  }
-  for (let ty = rm.y + 20; ty <= rm.y + rm.h - 20; ty += s) {
-    ctx.beginPath(); ctx.moveTo(rm.x + 20, ty); ctx.lineTo(rm.x + rm.w - 20, ty); ctx.stroke();
-  }
-}
-
-function drawHall(h) {
-  const g = ctx.createLinearGradient(h.x, h.y, h.x + h.w, h.y + h.h);
-  g.addColorStop(0, '#6c7a89');
-  g.addColorStop(0.5, '#95a5a6');
-  g.addColorStop(1, '#5d6d7e');
-  ctx.fillStyle = g;
-  ctx.fillRect(h.x, h.y, h.w, h.h);
-  ctx.fillStyle = '#4a5560';
-  const horiz = h.w > h.h;
-  if (horiz) {
-    for (let x = h.x + 10; x < h.x + h.w; x += 40) {
-      ctx.fillRect(x, h.y + 4, 3, 3);
-      ctx.fillRect(x, h.y + h.h - 7, 3, 3);
-    }
-    ctx.fillStyle = 'rgba(241,196,15,0.6)';
-    ctx.fillRect(h.x, h.y + h.h / 2 - 2, h.w, 4);
-  } else {
-    for (let y = h.y + 10; y < h.y + h.h; y += 40) {
-      ctx.fillRect(h.x + 4, y, 3, 3);
-      ctx.fillRect(h.x + h.w - 7, y, 3, 3);
-    }
-    ctx.fillStyle = 'rgba(241,196,15,0.6)';
-    ctx.fillRect(h.x + h.w / 2 - 2, h.y, 4, h.h);
-  }
-}
-
-function drawWorld() {
-  for (const rm of rooms) drawRoomFloor(rm);
-  ctx.strokeStyle = '#2c3640';
-  ctx.lineWidth = 8;
-  for (const rm of rooms) ctx.strokeRect(rm.x, rm.y, rm.w, rm.h);
-  for (const h of halls) drawHall(h);
-  for (const rm of rooms) {
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.font = '28px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(rm.name, rm.x + rm.w / 2, rm.y + 56);
-  }
-  const pulse = 22 + Math.sin(frame / 10) * 3;
-  for (const t of tasks) {
-    if (t.done) {
-      ctx.fillStyle = '#27ae60';
-      ctx.beginPath(); ctx.arc(t.x, t.y, 18, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.fillStyle = 'rgba(241,196,15,0.35)';
-      ctx.beginPath(); ctx.arc(t.x, t.y, pulse + 8, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#f1c40f';
-      ctx.beginPath(); ctx.arc(t.x, t.y, pulse - 4, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#fff';
-    ctx.font = '13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(t.name, t.x, t.y - 34);
-  }
-  for (const id in players) {
-    const p = players[id];
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillRect(p.x + 2, p.y - 6, 9, 6);
-    ctx.fillStyle = '#fff';
-    ctx.font = '12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(p.name, p.x, p.y - 22);
-  }
-}
-
-function drawMap() {
-  const w = mapCanvas.width, h = mapCanvas.height;
-  const sx = w / WORLD_W, sy = h / WORLD_H;
-  mctx.clearRect(0, 0, w, h);
-  mctx.fillStyle = 'rgba(10,10,16,0.9)';
-  mctx.fillRect(0, 0, w, h);
-  for (const rm of rooms) {
-    mctx.fillStyle = rm.tile;
-    mctx.fillRect(rm.x * sx, rm.y * sy, rm.w * sx, rm.h * sy);
-  }
-  mctx.fillStyle = '#95a5a6';
-  for (const hl of halls) mctx.fillRect(hl.x * sx, hl.y * sy, hl.w * sx, hl.h * sy);
-  mctx.fillStyle = '#f1c40f';
-  for (const t of tasks) {
-    if (!t.done) { mctx.beginPath(); mctx.arc(t.x * sx, t.y * sy, 5, 0, Math.PI * 2); mctx.fill(); }
-  }
-  for (const id in players) {
-    const p = players[id];
-    mctx.fillStyle = id === myId ? '#ffffff' : p.color;
-    mctx.beginPath(); mctx.arc(p.x * sx, p.y * sy, id === myId ? 6 : 4, 0, Math.PI * 2); mctx.fill();
-  }
-}
-
-function draw() {
-  ctx.fillStyle = '#0b0b10';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const me = players[myId];
-  if (!me) return;
-  ctx.save();
-  ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
-  drawWorld();
-  ctx.restore();
-  drawMap();
-}
-
-function loop() {
-  frame++;
-  update();
-  draw();
-  requestAnimationFrame(loop);
-}
-loop();
-</script>
-</body>
-</html>
